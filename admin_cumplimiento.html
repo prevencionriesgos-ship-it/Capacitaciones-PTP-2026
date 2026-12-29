@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cumplimiento de difusiones — PyT Systems</title>
+<style>
+  :root{--bg:#f4f6fa;--card:#fff;--ink:#14213d;--muted:#5b6b82;--line:#d8dee9;--accent:#e0a23e;--ok:#12805c;--err:#c0392b;}
+  @media (prefers-color-scheme: dark){:root{--bg:#0f1b2d;--card:#16263d;--ink:#eef2f8;--muted:#9fb0c7;--line:#27405f;--ok:#3ecf8e;--err:#ff7b7b;}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;padding:24px 16px}
+  .wrap{max-width:980px;margin:0 auto}
+  h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:0 0 10px}
+  p{color:var(--muted);font-size:14px;margin:0 0 14px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+  input,button{font:inherit}
+  input[type=email],input[type=password]{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);margin-bottom:10px}
+  button{background:var(--accent);color:#14213d;border:0;border-radius:8px;padding:10px 16px;font-weight:700;cursor:pointer}
+  button.sec{background:transparent;color:var(--ink);border:1px solid var(--line)}
+  .msg{font-size:13px;margin-top:8px;min-height:16px;color:var(--muted)}.err{color:var(--err)}
+  .tablewrap{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+  tr.reg{cursor:pointer}tr.reg:hover{background:var(--bg)}
+  .pend{color:var(--err);font-weight:700}.okc{color:var(--ok);font-weight:700}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  ul{margin:6px 0 14px;padding-left:20px;font-size:13px}
+  #buscar{flex:1;min-width:180px;padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+  td.wrap{white-space:normal;min-width:240px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Cumplimiento de difusiones</h1>
+  <p>Compara la nómina con las firmas de cada registro. Quien ingresó después de la fecha de una difusión no está obligado a ella y aparece como "No aplica".</p>
+
+  <div class="card" id="loginWrap">
+    <h2>Iniciar sesión</h2>
+    <input type="email" id="email" placeholder="Correo" autocomplete="username">
+    <input type="password" id="pass" placeholder="Contraseña" autocomplete="current-password">
+    <button id="loginBtn">Entrar</button>
+    <div class="msg err" id="loginErr"></div>
+  </div>
+
+  <div id="adminArea" style="display:none">
+    <div class="card">
+      <div class="row">
+        <button id="refreshBtn">Actualizar</button>
+        <button class="sec" id="logoutBtn" style="margin-left:auto">Cerrar sesión</button>
+      </div>
+      <div class="msg" id="msg"></div>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Registro</th><th>Fecha</th><th>Firmaron</th><th>Obligados</th><th>Pendientes</th><th>No aplica</th></tr></thead>
+        <tbody id="tbody"></tbody>
+      </table></div>
+    </div>
+    <div class="card" id="detail" style="display:none"></div>
+
+    <div class="card" id="byWorker" style="display:none">
+      <h2>Por trabajador</h2>
+      <p>Cuenta solo las difusiones cuya fecha ya pasó. "No aplica" significa que la persona ingresó después de esa difusión.</p>
+      <div class="row" style="margin-bottom:10px">
+        <input type="text" id="buscar" placeholder="Buscar por nombre o RUT">
+        <label style="font-size:13px"><input type="checkbox" id="soloPend" checked> Solo con pendientes</label>
+        <button class="sec" id="csvBtn">Descargar CSV</button>
+      </div>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Trabajador</th><th>Cargo</th><th>Firmó</th><th>Pendientes</th><th>Cuáles faltan</th></tr></thead>
+        <tbody id="wbody"></tbody>
+      </table></div>
+    </div>
+  </div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script>
+  const firebaseConfig = {
+    apiKey: "AIzaSyDW1iidS3Xji4948Nji_lsCm05bvEZzg_8",
+    authDomain: "difusion-procedimientos.firebaseapp.com",
+    projectId: "difusion-procedimientos",
+    storageBucket: "difusion-procedimientos.firebasestorage.app",
+    messagingSenderId: "392483210145",
+    appId: "1:392483210145:web:86b7d91c999ba2761141e0",
+    measurementId: "G-92HQ2K6WGQ"
+  };
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+const auth = firebase.auth();
+const REG = [{"k": "uso_mantenimiento_epp", "t": "Uso y Mantenimiento de EPP", "f": "2026-04-21"}, {"k": "programa_prevencion", "t": "Programa de Prevención (SSO-PTP-001)", "f": "2026-05-05"}, {"k": "senalizacion_areas", "t": "Señalización y delimitación de áreas", "f": "2026-05-12"}, {"k": "prevencion_riesgos_ds44", "t": "Prevención de Riesgos (DS 44)", "f": "2026-05-19"}, {"k": "seguridad_vial_mutual", "t": "Seguridad vial y manejo defensivo (Mutualidad)", "f": "2026-05-26"}, {"k": "pts_conduccion", "t": "PTS de conducción de vehículos", "f": "2026-05-28"}, {"k": "riesgo_electrico_ast", "t": "Riesgo eléctrico y AST", "f": "2026-06-02"}, {"k": "extintores", "t": "Uso y Manejo de Extintores", "f": "2026-06-16"}, {"k": "conduccion_defensiva", "t": "Conducción defensiva", "f": "2026-07-01"}, {"k": "trabajos_altura", "t": "Trabajos en altura y arnés", "f": "2026-07-14"}, {"k": "riesgos_psicosociales_capacitacion", "t": "Riesgos psicosociales (capacitación)", "f": "2026-07-28"}, {"k": "riesgos_psicosociales_control", "t": "Riesgos psicosociales (control)", "f": "2026-08-11"}, {"k": "manejo_defensiva", "t": "Manejo a la defensiva", "f": "2026-08-25"}, {"k": "alcohol_drogas", "t": "Charla alcohol y drogas", "f": "2026-08-31"}, {"k": "alimentacion_pausas_activas", "t": "Alimentación saludable y pausas activas", "f": "2026-09-15"}, {"k": "radiacion_uv", "t": "Radiación UV y bloqueador solar", "f": "2026-09-29"}, {"k": "animales_mordidas", "t": "Animales y mordidas", "f": "2026-10-06"}, {"k": "vida_saludable", "t": "Taller de vida saludable", "f": "2026-10-20"}, {"k": "riesgo_electrico_general", "t": "Riesgos eléctricos", "f": "2026-10-27"}, {"k": "sedentarismo_autocuidado", "t": "Sedentarismo y autocuidado", "f": "2026-11-10"}, {"k": "refuerzo_epp", "t": "Refuerzo Uso y Mantenimiento de EPP", "f": "2026-11-24"}];
+const $ = (id) => document.getElementById(id);
+let resultados = [];
+let nominaAct = [];
+let firmasPorReg = {};
+let matriz = [];
+
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function fmtF(iso){ return iso ? iso.split('-').reverse().join('-') : ''; }
+function limpio(r){ return String(r || '').replace(/[^0-9kK]/g, '').toUpperCase(); }
+
+async function cargar(){
+  $('msg').className = 'msg'; $('msg').textContent = 'Cargando\u2026';
+  try{
+    const ns = await db.collection('nomina_pyt').get();
+    const nomina = ns.docs.map(d => Object.assign({ id: d.id }, d.data()));
+    resultados = []; firmasPorReg = {}; nominaAct = nomina;
+    for(const r of REG){
+      const snap = await db.collection('difusion_pyt_' + r.k).get();
+      const firmas = new Set();
+      firmasPorReg[r.k] = firmas;
+      snap.docs.forEach(d => { const c = limpio(d.data().rut); if(c) firmas.add(c); });
+      const obligados = nomina.filter(w => !w.ingreso || w.ingreso <= r.f);
+      const noAplica = nomina.filter(w => w.ingreso && w.ingreso > r.f);
+      const pend = obligados.filter(w => !firmas.has(w.id));
+      const fuera = Array.from(firmas).filter(c => !nomina.some(w => w.id === c));
+      resultados.push(Object.assign({}, r, { obligados: obligados.length, firmaron: obligados.length - pend.length, pend, noAplica, fuera }));
+    }
+    $('tbody').innerHTML = resultados.map((x, i) =>
+      '<tr class="reg" data-i="' + i + '"><td>' + esc(x.t) + '</td><td>' + fmtF(x.f) + '</td><td class="okc">' + x.firmaron + '</td><td>' + x.obligados + '</td><td class="' + (x.pend.length ? 'pend' : 'okc') + '">' + x.pend.length + '</td><td>' + x.noAplica.length + '</td></tr>').join('');
+    renderWorkers();
+    $('msg').textContent = 'N\u00f3mina: ' + nomina.length + ' trabajadores. Toque un registro para ver el detalle.';
+  }catch(e){
+    console.error(e);
+    $('msg').className = 'msg err'; $('msg').textContent = 'Error al leer. Revise las reglas de Firestore y que haya iniciado sesi\u00f3n.';
+  }
+}
+function calcMatriz(nomina, firmas, regs, hoy){
+  const vig = regs.filter(r => r.f <= hoy);
+  return nomina.map(w => {
+    const est = vig.map(r => firmas[r.k] && firmas[r.k].has(w.id) ? 'ok' : (w.ingreso && w.ingreso > r.f ? 'na' : 'pend'));
+    const firmo = est.filter(e => e === 'ok').length;
+    const faltan = vig.filter((r, i) => est[i] === 'pend').map(r => r.t);
+    return { w, vig, est, firmo, faltan, oblig: est.filter(e => e !== 'na').length };
+  }).sort((a, b) => b.faltan.length - a.faltan.length || a.w.nombre.localeCompare(b.w.nombre));
+}
+function renderWorkers(){
+  const hoy = new Date().toISOString().slice(0, 10);
+  matriz = calcMatriz(nominaAct, firmasPorReg, REG, hoy);
+  $('byWorker').style.display = 'block';
+  pintarWorkers();
+}
+function pintarWorkers(){
+  const q = $('buscar').value.trim().toLowerCase();
+  const soloPend = $('soloPend').checked;
+  const filas = matriz.filter(m => (!soloPend || m.faltan.length) && (!q || (m.w.nombre + ' ' + m.w.rut).toLowerCase().includes(q)));
+  $('wbody').innerHTML = filas.length ? filas.map(m =>
+    '<tr><td>' + esc(m.w.nombre) + '<br><small>' + esc(m.w.rut) + '</small></td><td>' + esc(m.w.cargo) + '</td><td class="okc">' + m.firmo + ' de ' + m.oblig + '</td><td class="' + (m.faltan.length ? 'pend' : 'okc') + '">' + m.faltan.length + '</td><td class="wrap">' + (m.faltan.length ? esc(m.faltan.join(' \u00b7 ')) : 'Al d\u00eda') + '</td></tr>').join('')
+    : '<tr><td colspan="5">Nadie con pendientes.</td></tr>';
+}
+function descargarCsv(){
+  if(!matriz.length) return;
+  const vig = matriz[0].vig;
+  const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+  const filas = [['Nombre','RUT','Cargo','Ingreso'].concat(vig.map(r => r.t + ' (' + fmtF(r.f) + ')'), ['Firmó','Pendientes'])];
+  matriz.slice().sort((a, b) => a.w.nombre.localeCompare(b.w.nombre)).forEach(m =>
+    filas.push([m.w.nombre, m.w.rut, m.w.cargo, fmtF(m.w.ingreso)].concat(m.est.map(e => e === 'ok' ? 'Firmó' : e === 'na' ? 'No aplica' : 'Pendiente'), [m.firmo, m.faltan.length])));
+  const csv = '\uFEFF' + filas.map(f => f.map(q).join(';')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = 'cumplimiento_difusiones.csv';
+  a.click();
+}
+$('buscar').addEventListener('input', pintarWorkers);
+$('soloPend').addEventListener('change', pintarWorkers);
+$('csvBtn').addEventListener('click', descargarCsv);
+function lista(arr, f){ return arr.length ? '<ul>' + arr.map(f).join('') + '</ul>' : '<p>Ninguno.</p>'; }
+$('tbody').addEventListener('click', (e) => {
+  const tr = e.target.closest('tr.reg'); if(!tr) return;
+  const x = resultados[+tr.dataset.i];
+  $('detail').style.display = 'block';
+  $('detail').innerHTML = '<h2>' + esc(x.t) + ' \u2014 ' + fmtF(x.f) + '</h2>'
+    + '<h2>Pendientes (' + x.pend.length + ')</h2>' + lista(x.pend, w => '<li>' + esc(w.nombre) + ' \u00b7 ' + esc(w.rut) + ' \u00b7 ' + esc(w.cargo) + '</li>')
+    + '<h2>No aplica: ingres\u00f3 despu\u00e9s de esta difusi\u00f3n (' + x.noAplica.length + ')</h2>' + lista(x.noAplica, w => '<li>' + esc(w.nombre) + ' \u00b7 ingreso ' + fmtF(w.ingreso) + '</li>')
+    + '<h2>Firmas de RUT que no est\u00e1n en la n\u00f3mina (' + x.fuera.length + ')</h2>' + lista(x.fuera, c => '<li>' + esc(c) + '</li>');
+  $('detail').scrollIntoView({ behavior: 'smooth' });
+});
+$('refreshBtn').addEventListener('click', cargar);
+$('loginBtn').addEventListener('click', async () => {
+  $('loginErr').textContent = '';
+  try{ await auth.signInWithEmailAndPassword($('email').value.trim(), $('pass').value); }
+  catch(e){ $('loginErr').textContent = 'Correo o contrase\u00f1a incorrectos.'; }
+});
+$('logoutBtn').addEventListener('click', () => auth.signOut());
+auth.onAuthStateChanged(u => {
+  $('loginWrap').style.display = u ? 'none' : 'block';
+  $('adminArea').style.display = u ? 'block' : 'none';
+  if(u) cargar();
+});
+</script>
+</body>
+</html>
